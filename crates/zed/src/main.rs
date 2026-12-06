@@ -990,6 +990,11 @@ fn main() {
 
         component_preview::init(app_state.clone(), cx);
 
+        #[cfg(target_os = "macos")]
+        if *IN_TERMINAL {
+            zed::terminal_control::init(open_listener, cx).log_err();
+        }
+
         cx.spawn(async move |cx| {
             let _first_window_subscription = _first_window_subscription;
             let first_window_placed = first_window_rx.shared();
