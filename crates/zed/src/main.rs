@@ -91,6 +91,19 @@ use crate::zed::{CrashHandler, OpenRequestKind, eager_load_active_theme_and_icon
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn build_application() -> Application {
+    #[cfg(target_os = "macos")]
+    let platform = if *IN_TERMINAL {
+        match gpui_terminal::TerminalPlatform::new() {
+            Ok(platform) => Rc::new(platform),
+            Err(error) => {
+                eprintln!("cannot run in this terminal: {error:#}");
+                process::exit(1);
+            }
+        }
+    } else {
+        gpui_platform::current_platform(false)
+    };
+    #[cfg(not(target_os = "macos"))]
     let platform = gpui_platform::current_platform(false);
     if std::env::var("ZED_EXPERIMENTAL_A11Y").as_deref() == Ok("1") {
         Application::with_platform(platform)
@@ -303,7 +316,12 @@ fn main() {
     if stdout_is_a_pty() {
         zlog::init_output_stdout();
     } else {
-        let result = zlog::init_output_file(paths::log_file(), Some(paths::old_log_file()));
+        // The regular log file isn't in the data directory, so the installed Zed writes to it too.
+        let result = if *IN_TERMINAL {
+            zlog::init_output_file(&*TERMINAL_LOG_FILE, None)
+        } else {
+            zlog::init_output_file(paths::log_file(), Some(paths::old_log_file()))
+        };
         if let Err(err) = result {
             eprintln!("Could not open log file: {}... Defaulting to stdout", err);
             zlog::init_output_stdout();
@@ -2133,8 +2151,14 @@ pub(crate) static FORCE_CLI_MODE: LazyLock<bool> = LazyLock::new(|| {
     env_var
 });
 
+/// Whether to show Zed's windows in the terminal it was started from.
+pub(crate) static IN_TERMINAL: LazyLock<bool> =
+    LazyLock::new(|| std::env::var_os("ZED_IN_TERMINAL").is_some());
+
+static TERMINAL_LOG_FILE: LazyLock<PathBuf> = LazyLock::new(|| paths::data_dir().join("Zed.log"));
+
 fn stdout_is_a_pty() -> bool {
-    !*FORCE_CLI_MODE && io::stdout().is_terminal()
+    !*FORCE_CLI_MODE && !*IN_TERMINAL && io::stdout().is_terminal()
 }
 
 #[derive(Parser, Debug)]

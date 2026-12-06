@@ -234,6 +234,7 @@ zlog_settings.workspace = true
 ztracing.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+gpui_terminal.workspace = true
 nix = { workspace = true, features = ["user"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
