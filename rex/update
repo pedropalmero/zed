@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# Brings the Zed of Rex up to date with Zed's main branch, then builds and tests it. See rex/README.md.
+#
+#   rex/update
+#
+# It can be run again at any point: after resolving a conflict and finishing the rebase by hand, it
+# carries on from where it stopped.
+set -euo pipefail
+
+zed=$(cd "$(dirname "$0")/.." && pwd -P)
+gpui="$(dirname "$zed")/gpui"
+branch=rex-terminal-platform
+lock_commit="Build GPUI from the local fork"
+webrtc_parent=$(dirname "$zed")
+
+say() { printf '\n==> %s\n' "$*"; }
+fail() {
+  printf '\nrex/update: %s\n' "$1" >&2
+  shift
+  printf '%s\n' "$@" >&2
+  exit 1
+}
+
+rebasing() {
+  local repo=$1
+  [ -d "$(git -C "$repo" rev-parse --git-path rebase-merge)" ] ||
+    [ -d "$(git -C "$repo" rev-parse --git-path rebase-apply)" ]
+}
+
+check() {
+  local repo=$1
+  [ -e "$repo/.git" ] || fail "$repo isn't a Git repository." "See \"Empezar de cero\" in rex/README.md."
+  rebasing "$repo" && fail "a rebase is in progress in $repo." \
+    "Resolve it and run 'git rebase --continue', or undo it with 'git rebase --abort'. Then run rex/update again."
+  [ "$(git -C "$repo" branch --show-current)" = "$branch" ] || fail "$repo isn't on the $branch branch."
+  git -C "$repo" diff --quiet HEAD -- || fail "$repo has uncommitted changes."
+}
+
+backup() {
+  local repo=$1 name
+  name="backup/$branch-$(date +%Y%m%d-%H%M%S)"
+  git -C "$repo" branch --no-track "$name" HEAD
+  echo "Backup of $(basename "$repo"): $name"
+}
+
+# Stops at a conflict, unless it is only in Cargo.lock: that file is regenerated after the rebase.
+finish_rebase() {
+  local repo=$1 conflicts
+  while rebasing "$repo"; do
+    conflicts=$(git -C "$repo" diff --name-only --diff-filter=U)
+    if [ "$conflicts" != Cargo.lock ]; then
+      fail "the rebase stopped at a conflict in $repo:" "$conflicts" "" \
+        "Resolve it, run 'git add' and 'git rebase --continue', and then rex/update again." \
+        "To leave everything as it was: 'git rebase --abort'. See \"Conflictos\" in rex/README.md."
+    fi
+    # During a rebase, "ours" is the new base, Zed's main.
+    git -C "$repo" checkout --ours -- Cargo.lock
+    git -C "$repo" add Cargo.lock
+    GIT_EDITOR=true git -C "$repo" rebase --continue || true
+  done
+}
+
+check "$zed"
+check "$gpui"
+
+say "Fetching Zed's main branch"
+git -C "$zed" fetch origin main:main
+if git -C "$zed" merge-base --is-ancestor main HEAD; then
+  echo "Already on top of $(git -C "$zed" log -1 --format='%h %cs' main)."
+else
+  echo "$(git -C "$zed" rev-list --count HEAD..main) new commits in Zed."
+  backup "$zed"
+  git -C "$zed" rebase main || finish_rebase "$zed"
+fi
+
+say "Moving the GPUI fork to the revision that Zed uses"
+revision=$(sed -nE 's|^gpui = \{ git = "https://github.com/zed-industries/gpui", rev = "([0-9a-f]+)".*|\1|p' "$zed/Cargo.toml")
+[ -n "$revision" ] || fail "can't find the GPUI revision in Cargo.toml." \
+  "Zed may have changed how it depends on GPUI. See \"Cuando Zed cambia GPUI\" in rex/README.md."
+git -C "$gpui" fetch origin
+git -C "$gpui" cat-file -e "$revision^{commit}" 2>/dev/null || git -C "$gpui" fetch origin "$revision"
+base=$(git -C "$gpui" merge-base HEAD origin/main)
+if [ "$(git -C "$gpui" rev-parse "$base")" = "$revision" ]; then
+  echo "Already on ${revision:0:10}."
+else
+  echo "From ${base:0:10} to ${revision:0:10}."
+  backup "$gpui"
+  git -C "$gpui" rebase --onto "$revision" "$base" || finish_rebase "$gpui"
+fi
+
+say "Getting WebRTC"
+livekit=$(sed -nE 's|^source = "git\+https://github.com/zed-industries/livekit-rust-sdks\?rev=([0-9a-f]+)#.*|\1|p' "$zed/Cargo.lock" | head -1)
+tag_file() { ls "$HOME"/.cargo/git/checkouts/livekit-rust-sdks-*/"${livekit:0:7}"/webrtc-sys/build/src/lib.rs 2>/dev/null | head -1; }
+[ -n "$(tag_file)" ] || (cd "$zed" && cargo fetch --quiet)
+tag=$(sed -nE 's/^pub const WEBRTC_TAG: &str = "(.+)";/\1/p' "$(tag_file)")
+[ -n "$tag" ] || fail "can't find which WebRTC this Zed needs."
+webrtc="$webrtc_parent/$tag"
+if [ ! -d "$webrtc/mac-arm64-release" ]; then
+  mkdir -p "$webrtc"
+  curl -fSL --retry 8 --retry-all-errors -C - -o "$webrtc/webrtc.zip" \
+    "https://github.com/zed-industries/livekit-rust-sdks/releases/download/$tag/webrtc-mac-arm64-release.zip"
+  unzip -qo "$webrtc/webrtc.zip" -d "$webrtc"
+  rm "$webrtc/webrtc.zip"
+fi
+echo "$webrtc"
+export LK_CUSTOM_WEBRTC="$webrtc/mac-arm64-release"
+
+say "Building Zed"
+cd "$zed"
+cargo build --profile release-fast -p zed --bin zed
+
+if ! git diff --quiet -- Cargo.lock; then
+  target=$(git log --format=%H --fixed-strings --grep="$lock_commit" main..HEAD | head -1)
+  [ -n "$target" ] || fail "Cargo.lock changed, but there is no \"$lock_commit\" commit." "Commit Cargo.lock by hand."
+  git commit --quiet --fixup="$target" -- Cargo.lock
+  GIT_SEQUENCE_EDITOR=: git rebase --quiet --interactive --autosquash main
+  echo "Cargo.lock updated in \"$lock_commit\"."
+fi
+
+say "Testing gpui_terminal"
+cargo test --profile release-fast -p gpui_terminal
+
+say "Done"
+echo "Zed: $(git -C "$zed" log -1 --format='%h %cs' main) + $(git -C "$zed" rev-list --count main..HEAD) commits of $branch"
+echo "GPUI: ${revision:0:10} + $(git -C "$gpui" rev-list --count "$revision"..HEAD) commits of $branch"
+echo "Zeds that are open keep the old version until they are closed and opened again (Ctrl+Cmd+Z)."
+echo "Check typing, accents, the mouse, scrolling, copy and paste. See \"Después de actualizar\" in rex/README.md."
+echo "Then save both branches to your forks: git push --force-with-lease fork $branch (in gpui and in zed)."
