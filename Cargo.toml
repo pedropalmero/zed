@@ -358,6 +358,7 @@ gpui = { git = "https://github.com/zed-industries/gpui", rev = "72729192efec27c9
 gpui_macros = { git = "https://github.com/zed-industries/gpui", rev = "72729192efec27c9f1072f5fba3c272dc38ee2fa" }
 gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "72729192efec27c9f1072f5fba3c272dc38ee2fa", default-features = false }
 gpui_shared_string = { git = "https://github.com/zed-industries/gpui", rev = "72729192efec27c9f1072f5fba3c272dc38ee2fa" }
+gpui_terminal = { path = "../gpui/crates/gpui_terminal" }
 gpui_tokio = { path = "crates/gpui_tokio" }
 gpui_util = { git = "https://github.com/zed-industries/gpui", rev = "72729192efec27c9f1072f5fba3c272dc38ee2fa" }
 grammars = { path = "crates/grammars" }
@@ -1050,3 +1051,26 @@ nonminimal_bool = "allow"
 # this workspace on purpose.
 [workspace.metadata.dylint]
 libraries = [{ path = "tooling/lints" }]
+
+# Builds GPUI from the local fork in ../gpui: the revision of GPUI pinned above plus the commits that
+# add `gpui_terminal`, the platform that runs Zed inside a terminal.
+[patch."https://github.com/zed-industries/gpui"]
+bench_metrics = { path = "../gpui/crates/bench_metrics" }
+derive_refineable = { path = "../gpui/crates/refineable/derive_refineable" }
+gpui = { path = "../gpui/crates/gpui" }
+gpui_apple = { path = "../gpui/crates/gpui_apple" }
+gpui_d3d11 = { path = "../gpui/crates/gpui_d3d11" }
+gpui_ios = { path = "../gpui/crates/gpui_ios" }
+gpui_linux = { path = "../gpui/crates/gpui_linux" }
+gpui_macos = { path = "../gpui/crates/gpui_macos" }
+gpui_macros = { path = "../gpui/crates/gpui_macros" }
+gpui_platform = { path = "../gpui/crates/gpui_platform" }
+gpui_shared_string = { path = "../gpui/crates/gpui_shared_string" }
+gpui_util = { path = "../gpui/crates/gpui_util" }
+gpui_web = { path = "../gpui/crates/gpui_web" }
+gpui_wgpu = { path = "../gpui/crates/gpui_wgpu" }
+gpui_windows = { path = "../gpui/crates/gpui_windows" }
+http_client = { path = "../gpui/crates/http_client" }
+refineable = { path = "../gpui/crates/refineable" }
+scheduler = { path = "../gpui/crates/scheduler" }
+sum_tree = { path = "../gpui/crates/sum_tree" }
