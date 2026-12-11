@@ -509,6 +509,7 @@ gpui = { git = "https://github.com/zed-industries/gpui", rev = "ae352876787d0f3e
 gpui_macros = { package = "gpui-macros", git = "https://github.com/zed-industries/gpui", rev = "ae352876787d0f3ec39592b7ba8fc6186eb4700e" }
 gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "ae352876787d0f3ec39592b7ba8fc6186eb4700e", default-features = false }
 gpui_shared_string = { git = "https://github.com/zed-industries/gpui", rev = "ae352876787d0f3ec39592b7ba8fc6186eb4700e" }
+gpui_terminal = { path = "../gpui/crates/gpui_terminal" }
 gpui_util = { git = "https://github.com/zed-industries/gpui", rev = "ae352876787d0f3ec39592b7ba8fc6186eb4700e" }
 http_client = { package = "gpui_http_client", git = "https://github.com/zed-industries/gpui", rev = "ae352876787d0f3ec39592b7ba8fc6186eb4700e" }
 refineable = { package = "gpui_refineable", git = "https://github.com/zed-industries/gpui", rev = "ae352876787d0f3ec39592b7ba8fc6186eb4700e" }
@@ -1064,3 +1065,27 @@ nonminimal_bool = "allow"
 # this workspace on purpose.
 [workspace.metadata.dylint]
 libraries = [{ path = "tooling/lints" }]
+
+# Builds GPUI from the local fork in ../gpui: the revision of GPUI pinned above plus the commits that
+# add `gpui_terminal`, the platform that runs Zed inside a terminal.
+[patch."https://github.com/zed-industries/gpui"]
+gpui = { path = "../gpui/crates/gpui" }
+"gpui-macros" = { path = "../gpui/crates/gpui_macros" }
+gpui_bench_metrics = { path = "../gpui/crates/bench_metrics" }
+gpui_derive_refineable = { path = "../gpui/crates/refineable/derive_refineable" }
+gpui_http_client = { path = "../gpui/crates/http_client" }
+gpui_platform = { path = "../gpui/crates/gpui_platform" }
+gpui_platform_apple = { path = "../gpui/crates/gpui_platform_apple" }
+gpui_platform_ios = { path = "../gpui/crates/gpui_platform_ios" }
+gpui_platform_linux = { path = "../gpui/crates/gpui_platform_linux" }
+gpui_platform_macos = { path = "../gpui/crates/gpui_platform_macos" }
+gpui_platform_web = { path = "../gpui/crates/gpui_platform_web" }
+gpui_platform_windows = { path = "../gpui/crates/gpui_platform_windows" }
+gpui_refineable = { path = "../gpui/crates/refineable" }
+gpui_renderer_d3d11 = { path = "../gpui/crates/gpui_renderer_d3d11" }
+gpui_renderer_metal = { path = "../gpui/crates/gpui_renderer_metal" }
+gpui_renderer_wgpu = { path = "../gpui/crates/gpui_renderer_wgpu" }
+gpui_scheduler = { path = "../gpui/crates/gpui_scheduler" }
+gpui_shared_string = { path = "../gpui/crates/gpui_shared_string" }
+gpui_sum_tree = { path = "../gpui/crates/sum_tree" }
+gpui_util = { path = "../gpui/crates/gpui_util" }
