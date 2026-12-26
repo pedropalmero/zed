@@ -5,9 +5,10 @@ abrir su propia ventana. Zed dibuja cada fotograma sin ventana, en memoria, y lo
 teclado y el ratón llegan como secuencias del terminal.
 
 - **Actualizar a la última versión de Zed:** `rex/update` (ver [Actualizar](#actualizar)).
-- **Abrir Zed en Rex:** `Ctrl+Cmd+Z` en cualquier panel, o `zed-rex [carpeta]`.
+- **Abrir Zed en Rex:** `Ctrl+Cmd+Z` en cualquier panel, o `rex block new dev.local.zed.editor '{"path":"<carpeta>"}'`.
+  Dentro de un terminal sigue funcionando `zed-rex [carpeta]`.
 
-Estado a 11 de diciembre de 2026: Zed `1e20d4d9d8` (main del 11 de diciembre) y GPUI `72729192ef`, más los commits
+Estado a 26 de diciembre de 2026: Zed `653d9b9fb1` (main del 25 de diciembre) y GPUI `ae35287678`, más los commits
 de esta rama.
 
 ## Piezas
@@ -17,21 +18,24 @@ de esta rama.
 | Fork de Zed | Este repo, rama `rex-terminal-platform` | Git, remoto `fork` |
 | Fork de GPUI | `../gpui`, rama `rex-terminal-platform` | Git, remoto `fork` |
 | WebRTC precompilado | `../webrtc-<versión>` (por ejemplo `../webrtc-0001d84-4`) | No; lo descarga `rex/update` |
-| Lanzador | `~/.local/bin/zed-rex` | No |
-| Abrir archivos y acciones | `~/.local/bin/zed-rex-open` | No |
-| Clics de Amp | `~/.local/bin/zed` (envuelve el Zed instalado) | No |
-| Clics de Claude | `~/Applications/Zed en Rex.app`, código en `../rex-opener` | No |
-| Atajos de Rex | `~/.config/rex/init.lua`, bloque `>>> zed` | No |
+| Plugin de Rex | `rex/zed_plugin.py` | Git |
+| Atajos de Rex y declaración del plugin | `rex/zed.lua`, enlazado desde `~/.config/rex/zed.lua` | Git |
+| Lanzador | `rex/bin/zed-rex`, enlazado desde `~/.local/bin` | Git |
+| Abrir archivos y acciones | `rex/bin/zed-rex-open`, enlazado desde `~/.local/bin` | Git |
+| Clics de Amp | `rex/bin/zed` (envuelve el Zed instalado), enlazado desde `~/.local/bin` | Git |
+| Clics de Claude | `~/Applications/Zed en Rex.app`, compilada desde `rex/opener` | Git (el código) |
+| Carga de los atajos | `~/.config/rex/init.lua`, bloque `>>> zed`: `require("zed")` | No |
 | Perfil de este Zed | `~/.local/share/zed-rex` | No |
 
 En los dos repos, `origin` es el repositorio oficial, de donde `rex/update` trae los cambios, y `fork` es el tuyo,
 donde se guarda la rama `rex-terminal-platform`.
 
-Las rutas relativas lo son a la raíz de este repo: los repos de Zed y GPUI, WebRTC y `rex-opener` van juntos en la
-misma carpeta. Las piezas con `~` van en las carpetas estándar de la cuenta de usuario.
+Las rutas relativas lo son a la raíz de este repo: los repos de Zed y GPUI y WebRTC van juntos en la misma carpeta.
+Las piezas con `~` van en las carpetas estándar de la cuenta de usuario.
 
-Las piezas sin versionar son pequeñas, pero no tienen copia. Si se pierden, este documento describe qué hacía cada
-una.
+Los enlaces de `~/.local/bin` y `~/.config/rex` apuntan a este repo, así que los cambios en `rex/` se aplican sin
+copiar nada. Los scripts encuentran el repo a partir de su propia ruta real. Lo único sin versionar es el perfil y la
+línea de `init.lua`; ver [Empezar de cero](#empezar-de-cero) para volver a crearlos.
 
 ### Fork de GPUI
 
@@ -50,7 +54,7 @@ con tipos incompatibles.
 
 | Commit | Qué hace |
 |---|---|
-| `gpui_apple: Add offscreen rendering to memory` | Añade la feature `offscreen` y `MetalRenderer::render_scene_to_pixels`, que dibuja una escena con Metal en una textura reutilizable y copia los píxeles BGRA a memoria. |
+| `gpui_renderer_metal: Add offscreen rendering to memory` | Añade la feature `offscreen` y `MetalRenderer::render_scene_to_pixels`, que dibuja una escena con Metal en una textura reutilizable y copia los píxeles BGRA a memoria. |
 | `gpui_terminal: Add platform to run GPUI apps in a terminal` | Crate nuevo `gpui_terminal`, una `Platform` de GPUI que muestra las ventanas en el terminal desde el que se arranca. Delega en `MacPlatform` todo lo que no son ventanas, como el portapapeles, las fuentes o el menú. |
 | `gpui_terminal: Add example to measure terminal rendering` | Ejemplo `rex_spike`, para probar y medir el rendimiento sin compilar Zed. |
 
@@ -81,29 +85,31 @@ Rendimiento medido el 6 de diciembre con `rex_spike` en un panel grande: unos 52
 fotograma) y unos 11 ms por fotograma al escribir.
 
 ### Arranque desde Rex
-1. `Ctrl+Cmd+Z` ejecuta la acción `zed_open` de `~/.config/rex/init.lua`, que llama a
+1. `Ctrl+Cmd+Z` ejecuta la acción `zed_open` de `rex/zed.lua`, que llama a
    `zed-rex-open --block <panel> --cwd <carpeta>`.
-2. `zed-rex-open` busca un Zed de este proyecto en la misma pestaña de Rex. Si no lo hay, abre un panel a la derecha
-   (60 %) con `rex run ... zed-rex <raíz del repositorio Git>`.
-3. `zed-rex` arranca `target/release-fast/zed` con `ZED_IN_TERMINAL=1`, el perfil `~/.local/share/zed-rex` y
+2. `zed-rex-open` busca un Zed de este proyecto en la misma pestaña de Rex. Si no lo hay, abre a la derecha (60 %)
+   un bloque `dev.local.zed.editor` con la raíz del repositorio Git como `path` (ver [Plugin de Rex](#plugin-de-rex)).
+3. El plugin arranca `zed-rex <path>` en un pseudoterminal, con un shell de login para que Zed tenga el `PATH` de
+   siempre y con `REX_BLOCK` apuntando al bloque.
+4. `zed-rex` arranca `target/release-fast/zed` con `ZED_IN_TERMINAL=1`, el perfil `~/.local/share/zed-rex` y
    `ZED_TERMINAL_SOCKET=~/.local/share/zed-rex/run/<panel>.sock`. Guarda la raíz del proyecto en `<panel>.root`, que
    es como `zed-rex-open` encuentra después ese Zed.
-4. Las órdenes (`open ...`, `action ...`) se envían por ese socket.
+5. Las órdenes (`open ...`, `action ...`) se envían por ese socket, directamente o con los métodos del bloque.
 
 ### Atajos
 
 | Atajo | Dónde se define | Qué hace |
 |---|---|---|
-| `Ctrl+Cmd+Z` | `init.lua` | Abre o enfoca el Zed del proyecto en la pestaña actual |
-| `Cmd+K` | `init.lua` | `git_panel::FocusEditor` en ese Zed |
-| `Cmd+9` | `init.lua` | `git_graph::Open` en ese Zed |
-| `Cmd+1`, `Cmd+2` | `init.lua` (`zed_or_tab`) | Con Zed enfocado, se los pasa a Zed como teclas Kitty; en otro panel, cambian de pestaña de Rex |
+| `Ctrl+Cmd+Z` | `rex/zed.lua` | Abre o enfoca el Zed del proyecto en la pestaña actual |
+| `Cmd+K` | `rex/zed.lua` | `git_panel::FocusEditor` en ese Zed |
+| `Cmd+9` | `rex/zed.lua` | `git_graph::Open` en ese Zed |
+| `Cmd+1`, `Cmd+2` | `rex/zed.lua` (`zed_or_tab`) | Con Zed enfocado, se los pasa a Zed como teclas Kitty; en otro panel, cambian de pestaña de Rex |
 | `Cmd+1` en Zed | `~/.local/share/zed-rex/config/keymap.json` | Project Panel |
 | `Cmd+2` en Zed | El mismo keymap | Git Panel, pestaña History |
 
 ### Abrir archivos al hacer clic
-- **Amp:** `EDITOR=zed` en `~/.zshrc`, y `~/.local/bin/zed` va antes que Homebrew en el `PATH`. Si lo llama Amp dentro
-  de Rex, pasa los archivos a `zed-rex-open`; en otro caso, al Zed instalado.
+- **Amp:** `EDITOR=zed` en `~/.zshrc`, y `~/.local/bin/zed` (enlace a `rex/bin/zed`) va antes que Homebrew en el
+  `PATH`. Si lo llama Amp dentro de Rex, pasa los archivos a `zed-rex-open`; en otro caso, al Zed instalado.
 - **Claude:** Rex abre los archivos con la aplicación predeterminada de macOS. «Zed en Rex.app» es la predeterminada
   para `php`, `twig`, `neon`, `md`, `js`, `ts`, `json`, `yaml` y `css`. Si el archivo lo abre Rex, lo pasa a
   `zed-rex-open --focused`; si lo abre otra aplicación, a la que era la predeterminada antes, guardada en
@@ -111,12 +117,62 @@ fotograma) y unos 11 ms por fotograma al escribir.
   - Más tipos: `"Zed en Rex" --install EXT...`.
   - Ver el estado: `--status`.
   - Devolverlo todo a como estaba: `--uninstall`.
-  - Recompilar la app: `../rex-opener/build.sh`.
+  - Recompilar la app: `rex/opener/build.sh`.
 
 ### Perfil aparte
 El Zed de Rex usa `--user-data-dir ~/.local/share/zed-rex`, así que puede estar abierto a la vez que el Zed
 instalado. Sus ajustes, atajos y temas están en `config/` y empezaron como copia de `~/.config/zed`; los cambios no
 pasan de uno a otro. El registro está en `~/.local/share/zed-rex/Zed.log`.
+
+### Plugin de Rex
+Desde Rex 1.1 (probado con `1.1.0-preview.4`, API revisión 69), un programa puede ofrecer tipos de bloque propios.
+`rex/zed_plugin.py` ofrece `dev.local.zed.editor`, y `rex/zed.lua` lo declara:
+
+```lua
+rex.plugin{
+  name    = "zed",
+  command = { "/opt/homebrew/bin/python3", "-I", repo .. "/rex/zed_plugin.py" },
+}
+```
+
+Cada bloque es un Zed. El plugin lo arranca cuando Rex abre el terminal del bloque, y lo para (`SIGTERM`) cuando se
+cierra el panel. Si Zed sale por su cuenta, por ejemplo con «zed: quit», el plugin cierra el bloque.
+
+| Método | Qué hace |
+|---|---|
+| `open {"paths": ["RUTA[:LÍNEA[:COLUMNA]]", ...]}` | Abre archivos en ese Zed |
+| `action {"name": "git_graph::Open"}` | Ejecuta una acción de Zed |
+| `path` | Devuelve la carpeta con la que se abrió. `zed_or_tab` lo usa para saber si el panel es un Zed |
+
+Por ejemplo, `rex block call -b <bloque> action '{"name":"git_graph::Open"}'`. Rex añade además a estos bloques los
+métodos de cualquier terminal, como `capture`, `pwd` o `write`.
+
+Al reiniciar el plugin o el servidor, Rex guarda los bloques y los restaura: el plugin vuelve a arrancar Zed con el
+mismo `path`, y Zed recupera su espacio de trabajo. Cerrar la app de Rex no para los Zed.
+
+Tras cambiar `zed_plugin.py`: `rex api call server.plugin_restart '{"name":"zed"}'`. Reinicia también los Zed
+abiertos.
+
+#### Protocolo
+Rex no lo documenta y no hay SDK público. Esto es lo observado el 26 de diciembre de 2026, y puede cambiar antes de
+la versión final de Rex 1.1:
+
+- Rex pasa dos descriptores en `REX_PLUGIN_PIPES=LECTURA,ESCRITURA`. Por ellos van objetos JSON, uno por línea, cada
+  uno con `"type"`. El `PATH` del plugin es mínimo, así que las rutas tienen que ser absolutas.
+- Rex empieza con `hello` (trae `data_endpoint`, un socket Unix) y el plugin responde `welcome` con sus tipos de
+  bloque y métodos.
+- Las peticiones llevan `id` y se contestan con `{"type":"reply","id":N}`, con `result` si hace falta: `block.create`
+  y `block.restore` (ambas con `options`), `terminal.open`, `block.call`, `block.snapshot` (con una carpeta `dir`
+  donde guardar estado), `block.close` y `ping`. Los `block.event` se confirman con `ack` y su `seq`.
+  `data.cancel` se contesta con `data.closed`. `shutdown` pide al plugin que salga.
+- Después de `terminal.open`, el plugin conecta con `data_endpoint` y envía el byte `0x01` y los 16 bytes del `token`.
+  A partir de ahí escribe la salida del terminal tal cual, incluidas las imágenes del protocolo de Kitty. Rex manda
+  tramas de tipo (`u8`), longitud (`u32` big-endian) y datos: 1 es entrada, 2 es el tamaño (columnas, filas, ancho y
+  alto de celda en píxeles, cada uno `u32` big-endian), 3 es un indicador que llega antes de cerrar y 4 es un JSON que
+  dice quién envía la entrada siguiente.
+
+Sin probar: que un plugin reclame tipos de archivo (`open` en `block_creator.list`), lo que permitiría que Rex le
+mandase los archivos que se abren desde su explorador. Los tipos de bloque de Lua no pueden.
 
 ## Actualizar
 
@@ -160,9 +216,9 @@ Para dejarlo todo como estaba: `git rebase --abort`.
 
 Lo más probable no es un conflicto de Git, sino que **deje de compilar**:
 - **`gpui_terminal`** implementa los traits internos `Platform` y `PlatformWindow` de GPUI, y GPUI a veces les añade
-  métodos obligatorios. Normalmente basta con copiar lo que hace `gpui_macos` para ese método, o dejarlo vacío si no
+  métodos obligatorios. Normalmente basta con copiar lo que hace `gpui_platform_macos` para ese método, o dejarlo vacío si no
   tiene sentido en un terminal. Arréglalo en el fork de GPUI, con un commit o un `fixup`.
-- **`metal_renderer.rs`** es lo más delicado: si GPUI cambia `render_frame` o la forma de crear texturas, hay que
+- **`gpui_renderer_metal/src/metal_renderer.rs`** es lo más delicado: si GPUI cambia `render_frame` o la forma de crear texturas, hay que
   adaptar `render_scene_to_pixels`.
 - **`crates/zed/src/main.rs`**: si cambia el arranque (`build_application`, `zlog`), recoloca los bloques
   `IN_TERMINAL`.
@@ -182,9 +238,10 @@ revisión que aparece en `Cargo.lock`.
 - **Si Zed deja de usar `git = "https://github.com/zed-industries/gpui", rev = ...`** (por ejemplo, para pasar a
   crates.io), el script no encontrará la revisión. Habrá que cambiar el `[patch]` a `[patch.crates-io]` y basar el
   fork en la etiqueta de la versión publicada.
-- **GPUI ya ha renombrado crates para publicarlos** (commit `f775af31` de GPUI, «Rename platform, renderer and
-  scheduler crates»). Cuando Zed adopte esa versión, hay que actualizar los nombres en el `[patch]` y en
-  `gpui_terminal/Cargo.toml`.
+- **Si GPUI renombra o divide crates**, como pasó el 26 de diciembre de 2026 (`gpui_apple` y `gpui_macos` pasaron a
+  `gpui_platform_apple`, `gpui_renderer_metal` y `gpui_platform_macos`), hay que actualizar los nombres en el
+  `[patch]`, que usa el nombre de paquete (por ejemplo `"gpui-macros"`), y en `gpui_terminal/Cargo.toml`. Los nombres
+  y carpetas de cada revisión salen de los `Cargo.toml` del repositorio de GPUI.
 - **Si GPUI añade un crate**, Cargo avisa de que hay dos copias de un paquete o da errores de tipos incompatibles.
   Añádelo al `[patch]`: tiene que incluir todos los crates del repositorio de GPUI que aparezcan en `Cargo.lock`.
 
@@ -213,6 +270,8 @@ Los Zed abiertos siguen con la versión anterior hasta que se cierran. Ábrelo d
 | Qué | Cómo |
 |---|---|
 | Registro de Zed | `~/.local/share/zed-rex/Zed.log` |
+| Registro del plugin | `~/.local/share/zed-rex/plugin.log`: los mensajes de Rex y cada Zed que arranca o sale |
+| Estado del plugin | `rex api call server.status \| jq .plugins`, y `rex server logs` para lo que dice el servidor |
 | Qué teclas manda el terminal | `GPUI_TERMINAL_INPUT_LOG=/tmp/teclas.log zed-rex`. Guarda todo lo que se teclea; no escribas nada privado. |
 | Escala de la imagen | `GPUI_TERMINAL_SCALE` (2 por defecto) |
 | Probar sin compilar Zed | En `../gpui`: `cargo run --profile release-fast -p gpui_terminal --example rex_spike`, y para medir, `-- --bench SEGUNDOS INFORME`. Se sale con `Ctrl+Q`. |
@@ -223,7 +282,9 @@ Los Zed abiertos siguen con la versión anterior hasta que se cierran. Ábrelo d
 - **Acentos:** las teclas muertas no componen bien. Rex manda `´` y `a` por separado, y falta unirlos en
   `gpui_terminal/src/input.rs`.
 - **Atajos que se queda Rex:** `Cmd+W`, `Cmd+F`, `Cmd+D` o `Cmd+/`, entre otros, no llegan a Zed. **`Cmd+W` cierra el
-  panel y con él Zed entero.** Para pasarle uno a Zed, haz como `zed_or_tab` en `init.lua`.
+  panel y con él Zed entero.** Para pasarle uno a Zed, haz como `zed_or_tab` en `rex/zed.lua`. `Cmd+Q` cierra la app
+  de Rex, no Zed; los Zed siguen en marcha y reaparecen al abrir Rex. Se deja así porque Rex no tiene una acción de
+  salir a la que volver fuera de Zed.
 - **Scroll:** avanza línea a línea, porque el terminal solo informa así.
 - **Cursor del ratón:** no cambia de forma (`set_cursor_style` no hace nada).
 - **Clics de Claude:** abren el archivo, pero no saltan a la línea: a la app no le llega.
@@ -252,5 +313,27 @@ git -C zed branch -f main origin/main
 cd zed && rex/update
 ```
 
-`rex/update` descarga WebRTC y compila. Las piezas de fuera de los repos (ver [Piezas](#piezas)) hay que volver a
-crearlas a mano.
+`rex/update` descarga WebRTC y compila. Después, desde la raíz de este repo, crea los enlaces y compila «Zed en
+Rex.app»:
+
+```sh
+mkdir -p ~/.local/bin
+for script in zed zed-rex zed-rex-open; do ln -sfn "$PWD/rex/bin/$script" ~/.local/bin/$script; done
+ln -sfn "$PWD/rex/zed.lua" ~/.config/rex/zed.lua
+rex/opener/build.sh
+```
+
+Añade a `~/.config/rex/init.lua` el bloque que carga los atajos y el plugin, y recarga con `rex config reload`:
+
+```lua
+-- >>> zed: Zed in Rex (Ctrl+Cmd+Z, Cmd+K, Cmd+9, Cmd+1, Cmd+2). zed.lua links to rex/zed.lua in the Zed repo.
+require("zed")
+-- <<< zed
+```
+
+El perfil (`~/.local/share/zed-rex`) empieza vacío. Los atajos de Zed que usa `Cmd+1` y `Cmd+2` están en
+[Atajos](#atajos). Para que Claude abra archivos en este Zed:
+
+```sh
+"$HOME/Applications/Zed en Rex.app/Contents/MacOS/Zed en Rex" --install php twig neon md js ts json yaml css
+```
