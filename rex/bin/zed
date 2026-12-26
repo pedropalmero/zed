@@ -1,0 +1,19 @@
+#!/bin/sh
+# When Amp opens a file in Rex, such as after a click, it goes to the Zed of a Rex pane.
+# Anything else goes to the installed Zed.
+installed=/opt/homebrew/bin/zed
+
+if [ "$TERM_PROGRAM" != rex ] || [ -z "$REX_BLOCK" ] || [ $# -eq 0 ]; then
+  exec "$installed" "$@"
+fi
+for argument; do
+  case $argument in -*) exec "$installed" "$@" ;; esac
+done
+
+pid=$PPID
+while [ "${pid:-0}" -gt 1 ]; do
+  command=$(ps -o comm= -p "$pid")
+  [ "${command##*/}" = amp ] && exec "$HOME/.local/bin/zed-rex-open" "$@"
+  pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
+done
+exec "$installed" "$@"

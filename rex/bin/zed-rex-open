@@ -1,0 +1,190 @@
+#!/usr/bin/python3
+"""Opens files, or runs a Zed action, in a Zed that runs in a Rex pane (see zed-rex).
+
+    zed-rex-open PATH[:LINE[:COLUMN]]...
+    zed-rex-open --action git_graph::Open
+    zed-rex-open
+
+It uses the Zed that has the project open in this Rex tab. If there is none, it opens one beside
+the current pane.
+"""
+import argparse
+import glob
+import json
+import os
+import plistlib
+import re
+import socket
+import subprocess
+import sys
+import time
+from urllib.parse import unquote, urlparse
+
+RUN = os.path.expanduser("~/.local/share/zed-rex/run")
+REX = os.path.join(
+    os.environ.get("REX_BIN_DIR")
+    or os.path.expanduser(
+        "~/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current"
+        "/Rex Server.app/Contents/MacOS"
+    ),
+    "rex",
+)
+START_TIMEOUT = 15
+
+
+def rex(*args):
+    result = subprocess.run([REX, *args], capture_output=True, text=True)
+    if result.returncode != 0:
+        sys.exit("rex: " + result.stderr.strip())
+    return result.stdout
+
+
+def tab_of(block):
+    """The session and window that a block is in."""
+    # Rex looks for a block only in the session of the one in REX_BLOCK.
+    result = subprocess.run(
+        [REX, "block", "inspect", block, "--json"],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "REX_BLOCK": block},
+    )
+    if result.returncode != 0:
+        return None
+    details = json.loads(result.stdout)
+    return details["session_id"], details["block"].get("window_id")
+
+
+def focused_block():
+    """The block that has the focus in the Rex app."""
+    settings = subprocess.run(["defaults", "export", "com.superlogical.rex", "-"], capture_output=True)
+    session = json.loads(plistlib.loads(settings.stdout)["Workspace.lastFocusedSession"])["sessionID"]
+    view = json.loads(rex("api", "call", "session.view", json.dumps({"session_id": session})))
+    for window in view["windows"]:
+        if window["window_id"] == view["active_window_id"]:
+            return window["focused_block_id"]
+
+
+def folder_of(block):
+    """The folder that the program in a block is in."""
+    result = subprocess.run(
+        [REX, "block", "call", "-b", block, "pwd"],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "REX_BLOCK": block},
+    )
+    url = json.loads(result.stdout).get("pwd") if result.returncode == 0 else None
+    return unquote(urlparse(url).path) if url else os.path.expanduser("~")
+
+
+def connect(block):
+    connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        connection.connect(os.path.join(RUN, block.removeprefix("block:") + ".sock"))
+        return connection
+    except OSError:
+        connection.close()
+        return None
+
+
+def contains(root, path):
+    return path == root or path.startswith(root.rstrip("/") + "/")
+
+
+def project_of(path):
+    """The Git repository that a path is in."""
+    folder = path if os.path.isdir(path) else os.path.dirname(path)
+    while not os.path.isdir(folder):
+        folder = os.path.dirname(folder)
+    result = subprocess.run(
+        ["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True
+    )
+    return os.path.realpath(result.stdout.strip()) if result.returncode == 0 else None
+
+
+def find_zed(block, tab, paths):
+    """The Zed that has one of the paths open, trying them in order."""
+    roots = {}
+    for file in glob.glob(os.path.join(RUN, "*.root")):
+        candidate = "block:" + os.path.basename(file).removesuffix(".root")
+        connection = connect(candidate)
+        if connection:
+            connection.close()
+            if tab_of(candidate) == tab:
+                with open(file) as f:
+                    roots[candidate] = f.read().rstrip("\n")
+    if block in roots:
+        return block
+    for path in paths:
+        matches = [candidate for candidate, root in roots.items() if contains(root, path)]
+        if matches:
+            return max(matches, key=lambda candidate: len(roots[candidate]))
+    return None
+
+
+def split_position(argument):
+    """Separates PATH from :LINE:COLUMN."""
+    match = re.fullmatch(r"(.+?)((?::\d+){1,2})", argument)
+    if match and not os.path.exists(argument):
+        return match.groups()
+    return argument, ""
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--action", help="the Zed action to run")
+    parser.add_argument("--block", default=os.environ.get("REX_BLOCK"), help="the current Rex pane")
+    parser.add_argument(
+        "--focused", action="store_true", help="the current pane is the one that has the focus in Rex"
+    )
+    parser.add_argument("--cwd", default=os.getcwd(), help="the current folder")
+    parser.add_argument("paths", nargs="*")
+    options = parser.parse_args()
+    if options.focused:
+        options.block = focused_block()
+        options.cwd = folder_of(options.block)
+    if not options.block:
+        sys.exit("zed-rex-open: not in a Rex pane")
+    tab = tab_of(options.block)
+    if not tab:
+        sys.exit("zed-rex-open: no such Rex pane: " + options.block)
+    session, _ = tab
+
+    cwd = os.path.realpath(options.cwd)
+    files, commands = [], []
+    for argument in options.paths:
+        path, position = split_position(argument)
+        path = os.path.realpath(os.path.join(cwd, path))
+        files.append(path)
+        commands.append(f"open {path}{position}")
+    if options.action:
+        commands.append("action " + options.action)
+
+    zed = find_zed(options.block, tab, [*files, cwd])
+    if not zed:
+        # With nothing to do in the project, it's the current folder that the user wants.
+        places = [*files, cwd] if commands else []
+        root = next(filter(None, map(project_of, places)), cwd)
+        # A block of the zed plugin (rex/zed_plugin.py in the Zed repo), which runs zed-rex itself.
+        zed = rex(
+            "block", "new", "--split=right", "--ratio=60", "-s", session, "-b", options.block,
+            "--label=Zed", "dev.local.zed.editor", json.dumps({"path": root}),
+        ).strip()  # fmt: skip
+    else:
+        target = {"session_id": session, "block_id": zed}
+        rex("api", "call", "session.focus_block", json.dumps(target))
+
+    if not commands:
+        return
+    deadline = time.monotonic() + START_TIMEOUT
+    while not (connection := connect(zed)):
+        if time.monotonic() > deadline:
+            sys.exit("zed-rex-open: Zed didn't start")
+        time.sleep(0.05)
+    with connection:
+        connection.sendall("".join(command + "\n" for command in commands).encode())
+
+
+# As an editor for other programs, leave what it can't do to the installed Zed, such as --wait.
+if os.path.basename(sys.argv[0]) == "zed" and any(arg.startswith("-") for arg in sys.argv[1:]):
+    os.execvp("zed", sys.argv)
+main()
