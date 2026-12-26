@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>local.zed-rex.opener</string>
+  <key>CFBundleName</key><string>Zed en Rex</string>
+  <key>CFBundleExecutable</key><string>Zed en Rex</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSUIElement</key><true/>
+  <key>CFBundleDocumentTypes</key><array><dict>
+    <key>CFBundleTypeName</key><string>Source file</string>
+    <key>CFBundleTypeRole</key><string>Editor</string>
+    <key>LSHandlerRank</key><string>Alternate</string>
+    <key>LSItemContentTypes</key><array>
+      <string>public.text</string>
+      <string>local.zed-rex.twig</string><string>local.zed-rex.neon</string>
+    </array>
+  </dict></array>
+  <key>UTImportedTypeDeclarations</key><array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>local.zed-rex.twig</string>
+      <key>UTTypeDescription</key><string>Twig template</string>
+      <key>UTTypeConformsTo</key><array><string>public.source-code</string></array>
+      <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>twig</string></array></dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>local.zed-rex.neon</string>
+      <key>UTTypeDescription</key><string>NEON file</string>
+      <key>UTTypeConformsTo</key><array><string>public.source-code</string></array>
+      <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>neon</string></array></dict>
+    </dict>
+  </array>
+</dict></plist>
